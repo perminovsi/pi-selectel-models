@@ -4,6 +4,9 @@ export const CATALOG_URL = `${API_BASE_URL}/models`;
 export const METADATA_URL = "https://models.dev/api.json";
 const MAX_BYTES = 32 * 1024 * 1024;
 
+/** Selectel refused the key itself, so models listed for the previous key must be dropped. */
+export class KeyRejectedError extends Error {}
+
 async function readJson(response: Response, source: string): Promise<unknown> {
   const text = await response.text();
   if (text.length > MAX_BYTES) throw new Error(`${source}: ответ слишком большой.`);
@@ -22,6 +25,9 @@ export async function fetchSelectel(key: string, signal: AbortSignal): Promise<C
   });
   if (!response.ok) {
     await response.body?.cancel();
+    if (response.status === 401 || response.status === 403) {
+      throw new KeyRejectedError(`Selectel отклонил ключ (HTTP ${response.status}).`);
+    }
     throw new Error(`Selectel: каталог недоступен (HTTP ${response.status}).`);
   }
   return parseCatalog(await readJson(response, "Selectel"));

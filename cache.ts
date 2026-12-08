@@ -7,7 +7,7 @@ import { record, type Metadata } from "./catalog.ts";
 export type Cache = {
   metadata?: { etag?: string; fetchedAt: number; models: Metadata };
   /** Only a hash of the key is stored, so a changed key never reuses another account's freshness. */
-  catalog?: { fingerprint: string; checkedAt: number; skipped: string[] };
+  catalog?: { fingerprint: string; checkedAt: number; skipped: string[]; withMetadata: boolean };
 };
 
 function cachePath(): string {
@@ -38,7 +38,12 @@ export async function readCache(): Promise<Cache> {
   const catalog = data.catalog;
   if (record(catalog) && typeof catalog.fingerprint === "string" && typeof catalog.checkedAt === "number") {
     const skipped = Array.isArray(catalog.skipped) ? catalog.skipped.filter((id): id is string => typeof id === "string") : [];
-    cache.catalog = { fingerprint: catalog.fingerprint, checkedAt: catalog.checkedAt, skipped };
+    cache.catalog = {
+      fingerprint: catalog.fingerprint,
+      checkedAt: catalog.checkedAt,
+      skipped,
+      withMetadata: catalog.withMetadata === true,
+    };
   }
   return cache;
 }

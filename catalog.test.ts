@@ -74,11 +74,11 @@ test("anthropic models use the dashed alias when Selectel declares it", () => {
   ]);
 });
 
-test("OpenAI effort levels map to pi thinking levels; none becomes off", () => {
+test("OpenAI effort levels map to pi thinking levels; none is sent as none", () => {
   const metadata: Metadata = { "openai/gpt-x": { efforts: ["none", "low", "high", "xhigh"], toggle: false } };
   const { models, missing } = buildModels(parseCatalog(list([remote("openai/gpt-x", reasoning)])).models, metadata);
   assert.deepEqual(models[0].thinkingLevelMap, {
-    off: "off", minimal: null, low: "low", medium: null, high: "high", xhigh: "xhigh", max: null,
+    off: "none", minimal: null, low: "low", medium: null, high: "high", xhigh: "xhigh", max: null,
   });
   assert.deepEqual(missing, []);
 });
@@ -100,11 +100,11 @@ test("anthropic effort levels enable adaptive thinking and keep off", () => {
   });
 });
 
-test("toggle-only models offer off and high", () => {
+test("toggle-only models offer off (sent as none) and high", () => {
   const metadata: Metadata = { "qwen/qwen3.6-plus": { efforts: [], toggle: true } };
   const [model] = buildModels(parseCatalog(list([remote("qwen/qwen3.6-plus", reasoning)])).models, metadata).models;
   assert.deepEqual(model.thinkingLevelMap, {
-    off: "off", minimal: null, low: null, medium: null, xhigh: null, max: null,
+    off: "none", minimal: null, low: null, medium: null, xhigh: null, max: null,
   });
   assert.equal(model.compat, undefined);
 });

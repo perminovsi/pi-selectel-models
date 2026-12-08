@@ -11,7 +11,7 @@ import {
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { API_BASE_URL, ENV_VAR, PROVIDER_ID, buildModels, type Metadata } from "./catalog.ts";
 import { fingerprint, readCache, writeCache, type Cache } from "./cache.ts";
-import { fetchMetadata, fetchSelectel } from "./network.ts";
+import { fetchMetadata, fetchSelectel, KeyRejectedError } from "./network.ts";
 
 const TTL_MS = 6 * 60 * 60 * 1000;
 const STALE_MS = 24 * 60 * 60 * 1000;
@@ -34,9 +34,10 @@ export default function (pi: ExtensionAPI) {
   const state: State = { missing: [] };
   let timer: ReturnType<typeof setInterval> | undefined;
 
-  async function loadMetadata(cache: Cache, signal: AbortSignal, force: boolean): Promise<Metadata> {
+  /** `available` is false when neither models.dev nor a cached copy can supply reasoning levels. */
+  async function loadMetadata(cache: Cache, signal: AbortSignal, force: boolean): Promise<{ models: Metadata; available: boolean }> {
     const cached = cache.metadata;
-    if (cached && !force && Date.now() - cached.fetchedAt < TTL_MS) return cached.models;
+    if (cached && !force && Date.now() - cached.fetchedAt < TTL_MS) return { models: cached.models, available: true };
     try {
       const result = await fetchMetadata(cached?.etag, signal);
       const models = result.metadata ?? cached?.models;
@@ -44,14 +45,14 @@ export default function (pi: ExtensionAPI) {
       cache.metadata = { etag: result.etag, fetchedAt: Date.now(), models };
       await writeCache(cache);
       state.warning = undefined;
-      return models;
+      return { models, available: true };
     } catch (error) {
       signal.throwIfAborted();
       const message = safeError(error);
       state.warning = cached
         ? `${message} Используются сохранённые reasoning-уровни.`
         : `${message} Reasoning-уровни не загружены: модели доступны без них.`;
-      return cached?.models ?? {};
+      return cached ? { models: cached.models, available: true } : { models: {}, available: false };
     }
   }
 
@@ -61,21 +62,28 @@ export default function (pi: ExtensionAPI) {
     const key = credential.key;
     const digest = fingerprint(key);
     const cache = await readCache();
-    const fresh = cache.catalog?.fingerprint === digest && Date.now() - cache.catalog.checkedAt < TTL_MS;
+    // A catalog built without reasoning metadata is not fresh, so the next start retries models.dev.
+    const fresh = cache.catalog?.fingerprint === digest && cache.catalog.withMetadata && Date.now() - cache.catalog.checkedAt < TTL_MS;
     const stored = context.stored?.models.filter((model): model is Model<Api> => isModelType(model, "chat"));
     if (!context.force && fresh && stored?.length) return stored;
     try {
       const catalog = await fetchSelectel(key, context.signal);
       const metadata = await loadMetadata(cache, context.signal, context.force ?? false);
-      const { models, missing } = buildModels(catalog.models, metadata);
+      const { models, missing } = buildModels(catalog.models, metadata.models);
       if (!models.length) throw new Error("В каталоге Selectel нет текстовых моделей; прежний список сохранён.");
-      cache.catalog = { fingerprint: digest, checkedAt: Date.now(), skipped: catalog.skipped };
+      cache.catalog = { fingerprint: digest, checkedAt: Date.now(), skipped: catalog.skipped, withMetadata: metadata.available };
       await writeCache(cache);
       state.error = undefined;
       state.missing = missing;
       return models;
     } catch (error) {
-      if (!context.signal.aborted) state.error = safeError(error);
+      if (context.signal.aborted) throw error;
+      state.error = safeError(error);
+      if (error instanceof KeyRejectedError) {
+        // Returning an empty list replaces the models of the previous key; throwing would keep them listed.
+        state.missing = [];
+        return [];
+      }
       throw error;
     }
   }
@@ -98,9 +106,11 @@ export default function (pi: ExtensionAPI) {
   const selectelModels = (ctx: ExtensionContext) => ctx.modelRegistry.getAll().filter((model) => model.provider === PROVIDER_ID);
 
   async function refresh(ctx: ExtensionContext, force: boolean): Promise<string | undefined> {
+    state.error = undefined;
     const result = await ctx.modelRegistry.refresh({ providers: [PROVIDER_ID], force });
     const failure = result.errors.get(PROVIDER_ID);
-    return failure ? safeError(failure) : undefined;
+    // A refresh can fail without pi reporting it (a rejected key returns an empty list), so state carries the error too.
+    return failure ? safeError(failure) : state.error;
   }
 
   pi.on("session_start", (_event, ctx) => {

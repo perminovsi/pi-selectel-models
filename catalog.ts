@@ -144,16 +144,21 @@ export function findReasoning(id: string, metadata: Metadata): Reasoning | undef
   return undefined;
 }
 
+/**
+ * pi sends `thinkingLevelMap.off` as `reasoning_effort` on every request made with thinking off, so it must be set.
+ * Live checks against Selectel: "none" and "off" both switch reasoning off, and omitting the field leaves toggle-only
+ * models reasoning by default (100+ extra tokens per request). So "none" is sent for both kinds of model, matching
+ * models.dev and pi's built-in OpenAI-style models. Anthropic keeps the default "off" behaviour.
+ */
 function thinkingLevelMap(reasoning: Reasoning | undefined, anthropic: boolean): ThinkingLevelMap | undefined {
   if (!reasoning) return undefined;
   const map: ThinkingLevelMap = {};
   if (reasoning.efforts.length) {
     for (const level of LEVELS) map[level] = reasoning.efforts.includes(level) ? level : null;
-    // OpenAI-compatible endpoints receive "off" as reasoning_effort. Anthropic keeps the default "off" behaviour.
-    if (!anthropic && reasoning.efforts.includes("none")) map.off = "off";
+    if (!anthropic && reasoning.efforts.includes("none")) map.off = "none";
   } else if (reasoning.toggle) {
     for (const level of TOGGLE_HIDDEN) map[level] = null;
-    if (!anthropic) map.off = "off";
+    if (!anthropic) map.off = "none";
   } else {
     return undefined;
   }

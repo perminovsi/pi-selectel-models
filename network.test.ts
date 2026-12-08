@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { fetchMetadata, fetchSelectel } from "./network.ts";
+import { fetchMetadata, fetchSelectel, KeyRejectedError } from "./network.ts";
 
 const originalFetch = globalThis.fetch;
 const signal = () => new AbortController().signal;
@@ -33,6 +33,16 @@ test("fetchSelectel sends the key as a bearer token and parses the catalog", asy
 test("fetchSelectel reports HTTP errors without leaking the key", async () => {
   globalThis.fetch = (async () => new Response("denied", { status: 401 })) as typeof fetch;
   await assert.rejects(fetchSelectel("sk-test", signal()), /HTTP 401/);
+});
+
+test("fetchSelectel marks a rejected key apart from other HTTP errors", async () => {
+  for (const status of [401, 403]) {
+    globalThis.fetch = (async () => new Response("denied", { status })) as typeof fetch;
+    await assert.rejects(fetchSelectel("sk-test", signal()), KeyRejectedError);
+  }
+  globalThis.fetch = (async () => new Response("down", { status: 500 })) as typeof fetch;
+  const error = await fetchSelectel("sk-test", signal()).catch((e: unknown) => e);
+  assert.ok(error instanceof Error && !(error instanceof KeyRejectedError));
 });
 
 test("fetchSelectel rejects a non-JSON body", async () => {
