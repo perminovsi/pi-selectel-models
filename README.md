@@ -14,14 +14,11 @@
 
 ## Установка
 
-Из каталога плагина:
-
 ```sh
-npm ci --ignore-scripts
-pi install /home/user/pet/pi-selectel-models
+pi install git:github.com/perminovsi/pi-selectel-models
 ```
 
-`pi install` записывает пакет в `~/.pi/agent/settings.json`.
+Pi клонирует ветку `main` в `~/.pi/agent/git/` и записывает пакет в `~/.pi/agent/settings.json`. Чтобы получить свежие изменения, выполните `pi update --extensions`.
 
 ## Подключение
 
