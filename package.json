@@ -1,0 +1,29 @@
+{
+  "name": "pi-selectel-models",
+  "version": "0.1.0",
+  "description": "Selectel models provider for pi: catalog sync, prices and reasoning levels",
+  "license": "MIT",
+  "type": "module",
+  "keywords": ["pi-package"],
+  "pi": {
+    "extensions": ["./index.ts"]
+  },
+  "files": [
+    "*.ts",
+    "!*.test.ts"
+  ],
+  "scripts": {
+    "test": "node --experimental-strip-types --test *.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3"
+  }
+}

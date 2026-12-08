@@ -1,0 +1,52 @@
+# Selectel для pi
+
+Расширение для [pi](https://pi.dev), которое подключает Selectel AI Gateway как провайдер `selectel`. Аналог `opencode-selectel-models`: каталог моделей и цены берутся из Selectel, reasoning-уровни из models.dev.
+
+## Что делает
+
+- Один провайдер `selectel`, один вход: `/login selectel` или переменная `SELECTEL_API_KEY`.
+- Модели берутся из `https://api.selectel.ru/aig/v1/models`. Модели без текстового вывода (изображения, видео) пропускаются.
+- OpenAI-совместимые модели работают через `openai-completions` на `https://api.selectel.ru/aig/v1`.
+- Anthropic-модели (`anthropic/*`) работают через `anthropic-messages` на `https://api.selectel.ru/aig`: Anthropic SDK сам добавляет `/v1/messages`. Если Selectel объявляет короткий алиас вида `claude-sonnet-4-5`, модель получает его как ID.
+- Цены из каталога переводятся в цену за миллион токенов, валюта та же, что у Selectel.
+- Уровни reasoning берутся из `https://models.dev/api.json` (данные OpenRouter): `reasoning_options` переводится в `thinkingLevelMap`. Уровень `none` становится `off`, для Anthropic `off` не трогается.
+- Каталог обновляется при старте сессии и затем каждые 6 часов. Ответы кэшируются в `~/.pi/agent/selectel-models/cache.json`.
+
+## Установка
+
+Из каталога плагина:
+
+```sh
+npm ci --ignore-scripts
+pi install /home/user/pet/pi-selectel-models
+```
+
+`pi install` записывает пакет в `~/.pi/agent/settings.json`.
+
+## Подключение
+
+В pi выполните `/login selectel` и введите API-ключ, либо задайте переменную окружения:
+
+```sh
+export SELECTEL_API_KEY=...
+pi
+```
+
+## Команды
+
+- `/selectel-models-update` — принудительно обновить каталог и reasoning-метаданные.
+- `/selectel-models-status` — показать число моделей, время обновления, пропущенные записи и ошибки.
+
+## Разработка
+
+```sh
+npm test
+npm run typecheck
+```
+
+## Ограничения
+
+- Запросы с реальным ключом Selectel в этой версии не проверялись: ключа не было. Проверены маршруты (`POST /aig/v1/messages` и `POST /aig/v1/chat/completions` отвечают 401 без ключа) и поведение при ошибках, логика конвейера проверена на фикстурах.
+- models.dev берётся через JSON-API, а не архивом GitHub, как в opencode-плагине. Данные те же.
+- Опций `autoRefresh`, `refreshIntervalMs` и `metadataAliases` нет: интервал фиксирован 6 часов, соответствия ID в коде.
+- Кэш содержит SHA-256 от ключа (сам ключ не сохраняется). Не коммитьте каталог `~/.pi/agent/selectel-models/`.
