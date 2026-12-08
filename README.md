@@ -1,6 +1,6 @@
 # Selectel для pi
 
-Расширение для [pi](https://pi.dev), которое подключает Selectel AI Gateway как провайдер `selectel`. Аналог `opencode-selectel-models`: каталог моделей и цены берутся из Selectel, reasoning-уровни из models.dev.
+Расширение для [pi](https://pi.dev), которое подключает Selectel AI Gateway как провайдер `selectel`. Аналог плагина для OpenCode [opencode-selectel-models](https://github.com/perminovsi/opencode-selectel-models): каталог моделей и цены берутся из Selectel, reasoning-уровни из models.dev.
 
 ## Что делает
 
@@ -47,6 +47,6 @@ npm run typecheck
 ## Ограничения
 
 - Запросы с реальным ключом Selectel в этой версии не проверялись: ключа не было. Проверены маршруты (`POST /aig/v1/messages` и `POST /aig/v1/chat/completions` отвечают 401 без ключа) и поведение при ошибках, логика конвейера проверена на фикстурах.
-- models.dev берётся через JSON-API, а не архивом GitHub, как в opencode-плагине. Данные те же.
+- models.dev берётся через JSON-API, а не архивом GitHub, как в [opencode-плагине](https://github.com/perminovsi/opencode-selectel-models). Данные те же.
 - Опций `autoRefresh`, `refreshIntervalMs` и `metadataAliases` нет: интервал фиксирован 6 часов, соответствия ID в коде.
 - Кэш содержит SHA-256 от ключа (сам ключ не сохраняется). Не коммитьте каталог `~/.pi/agent/selectel-models/`.
