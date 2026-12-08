@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { PROVIDER_ID } from "./catalog.ts";
+import { fingerprint, writeCache } from "./cache.ts";
 import plugin from "./index.ts";
 
 const CATALOG = {
@@ -81,14 +82,20 @@ function refreshContext(store: Store, key: string, force = false) {
 function start() {
   let provider: any;
   const commands = new Map<string, (args: string, ctx: any) => Promise<void>>();
+  const handlers = new Map<string, (event: unknown, ctx: any) => void>();
   plugin({
     registerProvider: (p: unknown) => { provider = p; },
     registerCommand: (name: string, command: { handler: (args: string, ctx: any) => Promise<void> }) => {
       commands.set(name, command.handler);
     },
-    on: () => {},
+    on: (name: string, handler: (event: unknown, ctx: any) => void) => { handlers.set(name, handler); },
   } as any);
-  return { provider: () => provider, commands };
+  return { provider: () => provider, commands, handlers };
+}
+
+/** Waits for the background refresh that session_start starts without awaiting it. */
+async function until(condition: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !condition(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
 }
 
 test("a models.dev outage on the first start is retried on the next start", async () => {
@@ -165,4 +172,77 @@ test("the update command reports a rejected key", async () => {
   assert.equal(last?.level, "error");
   assert.match(last?.message ?? "", /отклонил ключ/);
   assert.deepEqual(app.provider().getModels(), []);
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The session_start context: a registry that refreshes the provider, and a UI that records notifications. */
+function sessionContext(app: ReturnType<typeof start>, store: Store, key: string) {
+  const notes: { message: string; level: string }[] = [];
+  const ctx = {
+    hasUI: true,
+    refreshes: 0,
+    notes,
+    modelRegistry: {
+      getProviderAuth: async () => ({ source: "SELECTEL_API_KEY" }),
+      getAll: () => app.provider().getModels(),
+      refresh: async (options: { force?: boolean }) => {
+        const errors = new Map<string, Error>();
+        try {
+          await app.provider().refreshModels(refreshContext(store, key, options.force));
+        } catch (error) {
+          errors.set(PROVIDER_ID, error as Error);
+        }
+        ctx.refreshes++;
+        return { aborted: false, errors };
+      },
+    },
+    ui: { notify: (message: string, level: string) => notes.push({ message, level }) },
+  };
+  return ctx;
+}
+
+test("startup warns when the catalog has not been updated for a day", async () => {
+  const store: Store = {};
+  await writeCache({
+    catalog: { fingerprint: fingerprint("sk-a"), checkedAt: Date.now() - 2 * DAY_MS, skipped: [], withMetadata: true },
+  });
+  net.catalogStatus = 500;
+  const app = start();
+  const ctx = sessionContext(app, store, "sk-a");
+  app.handlers.get("session_start")!({}, ctx);
+  await until(() => ctx.notes.length > 0);
+
+  assert.equal(ctx.notes.length, 1);
+  assert.equal(ctx.notes[0].level, "warning");
+  assert.match(ctx.notes[0].message, /давно не обновлялся/);
+  assert.match(ctx.notes[0].message, /HTTP 500/);
+  app.handlers.get("session_shutdown")!({}, {});
+});
+
+test("startup warns when the catalog was never updated", async () => {
+  const store: Store = {};
+  net.catalogStatus = 500;
+  const app = start();
+  const ctx = sessionContext(app, store, "sk-a");
+  app.handlers.get("session_start")!({}, ctx);
+  await until(() => ctx.notes.length > 0);
+
+  assert.match(ctx.notes[0]?.message ?? "", /Успешного обновления ещё не было/);
+  app.handlers.get("session_shutdown")!({}, {});
+});
+
+test("startup stays silent when the catalog is fresh", async () => {
+  const store: Store = {};
+  await writeCache({
+    catalog: { fingerprint: fingerprint("sk-a"), checkedAt: Date.now() - DAY_MS / 2, skipped: [], withMetadata: true },
+  });
+  const app = start();
+  const ctx = sessionContext(app, store, "sk-a");
+  app.handlers.get("session_start")!({}, ctx);
+  await until(() => ctx.refreshes > 0);
+
+  assert.equal(ctx.refreshes, 1);
+  assert.deepEqual(ctx.notes, []);
+  app.handlers.get("session_shutdown")!({}, {});
 });

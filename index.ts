@@ -113,10 +113,29 @@ export default function (pi: ExtensionAPI) {
     return failure ? safeError(failure) : state.error;
   }
 
+  /** Warns when no successful catalog update happened for a day. Without a key there is nothing to update, so no warning. */
+  async function warnIfStale(ctx: ExtensionContext, failure?: string): Promise<void> {
+    if (!ctx.hasUI || !(await authOf(ctx))) return;
+    const cache = await readCache();
+    if (cache.catalog && Date.now() - cache.catalog.checkedAt <= STALE_MS) return;
+    const last = cache.catalog
+      ? `Последнее успешное обновление: ${formatTime(cache.catalog.checkedAt)}.`
+      : "Успешного обновления ещё не было.";
+    const reason = failure ? ` Причина: ${failure}` : "";
+    ctx.ui.notify(
+      `Каталог моделей Selectel давно не обновлялся. ${last} Новые модели и цены могут быть неактуальны.${reason} Подробности: /selectel-models-status.`,
+      "warning",
+    );
+  }
+
   pi.on("session_start", (_event, ctx) => {
     clearInterval(timer);
     timer = undefined;
-    const run = (force: boolean) => void refresh(ctx, force).catch(() => undefined);
+    // Checked after every attempt, so a refresh that keeps failing is reported at startup and then every 6 hours.
+    const run = (force: boolean) => void refresh(ctx, force)
+      .catch((error: unknown) => safeError(error))
+      .then((failure) => warnIfStale(ctx, failure))
+      .catch(() => undefined);
     run(false);
     timer = setInterval(() => run(true), TTL_MS);
     timer.unref();
